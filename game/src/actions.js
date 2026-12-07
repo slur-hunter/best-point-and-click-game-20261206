@@ -3,9 +3,9 @@
 // score. Puzzles are solved from the story, never by combining everything
 // with everything: a wrong item on a hotspot says so and does nothing.
 
-import { LAYOUT } from './config.js';
+import { LAYOUT, OIL_PRICE_CR, FISH_PAY_CR } from './config.js';
 import { LINES } from './dialogue.js';
-import { giveItem, takeItem, hasItem, addClue, remember, say, addLog } from './state.js';
+import { giveItem, takeItem, hasItem, addClue, remember, say, addLog, addLedger } from './state.js';
 import { sfx } from './audio.js';
 
 const S = LAYOUT.scene;
@@ -18,13 +18,13 @@ export const HOTSPOTS = {
     { id: 'darmo', label: 'PAK DARMO', verb: 'TALK', x: sx(0.52), y: sy(0.52), w: 90, h: 130 },
     { id: 'crate', label: 'FISH CRATE', verb: 'TAKE', x: sx(0.37), y: sy(0.66), w: 66, h: 48 },
     { id: 'boat', label: 'ROWBOAT', verb: 'LOOK', x: sx(0.11), y: sy(0.82), w: 100, h: 60 },
-    { id: 'door', label: 'LIGHTHOUSE DOOR', verb: 'ENTER', x: sx(0.82), y: sy(0.30), w: 90, h: 200 },
+    { id: 'door', label: 'LIGHTHOUSE DOOR', verb: 'ENTER', x: sx(0.82), y: sy(0.45), w: 90, h: 200 },
   ],
   ground: [
     { id: 'logbook', label: "KEEPER'S LOG", verb: 'READ', x: sx(0.13), y: sy(0.52), w: 90, h: 60 },
-    { id: 'oilcan', label: 'OIL CAN', verb: 'TAKE', x: sx(0.37), y: sy(0.58), w: 56, h: 66 },
+    { id: 'oilcan', label: 'OIL CAN · 15 cr', verb: 'TAKE', x: sx(0.37), y: sy(0.58), w: 56, h: 66 },
     { id: 'drawer', label: 'DRAWER', verb: 'OPEN', x: sx(0.11), y: sy(0.62), w: 104, h: 44 },
-    { id: 'stairs', label: 'STAIRS — LANTERN ROOM', verb: 'CLIMB', x: sx(0.81), y: sy(0.24), w: 116, h: 240 },
+    { id: 'stairs', label: 'STAIRS', verb: 'CLIMB', x: sx(0.81), y: sy(0.24), w: 116, h: 240 },
     { id: 'window', label: 'ROUND WINDOW', verb: 'LOOK', x: sx(0.38), y: sy(0.08), w: 180, h: 180 },
   ],
   lantern: [
@@ -96,6 +96,10 @@ export function actOnHotspot(state, h) {
           f.fish_given = true;
           f.has_key = true;
           giveItem(state, 'brass_key');
+          // Fair trade, priced: Darmo pays 12 cr for the fish (v3 coin
+          // economy — coins move, the ledger records it).
+          state.coins += FISH_PAY_CR;
+          addLedger(state, `+${FISH_PAY_CR} cr — silver fish to Pak Darmo`);
           remember(state, 'Fish → key. A fair trade.');
           remember(state, 'Mind the third step.');
           score(state, 100, 'fair trade with Pak Darmo');
@@ -135,6 +139,7 @@ export function actOnHotspot(state, h) {
     }
     case 'door': {
       state.room = 'ground';
+      state.visited.ground = true;
       state.keeper.x = S.x + 120;
       state.keeper.targetX = state.keeper.x;
       say(state, 'NARA, KEEPER', 'Inside. Oil, logbook, drawer — and the stairs up, locked tight.');
@@ -160,9 +165,16 @@ export function actOnHotspot(state, h) {
     }
     case 'oilcan': {
       if (!f.oil_taken) {
+        // The oil is bought, not taken: 15 cr (v3 coin economy). The
+        // purse starts at 47 cr and only grows before this point, so the
+        // guard below is unreachable in normal play — it exists so a
+        // future change can never soft-lock the lamp.
+        if (state.coins < OIL_PRICE_CR) { say(state, LINES.oilPoor.speaker, LINES.oilPoor.text); sfx.wrong(); break; }
         f.oil_taken = true;
+        state.coins -= OIL_PRICE_CR;
+        addLedger(state, `−${OIL_PRICE_CR} cr — lamp oil, 3 measures`);
         giveItem(state, 'oil');
-        score(state, 50, 'oil can taken');
+        score(state, 50, 'oil can bought');
         say(state, LINES.oilcan.speaker, LINES.oilcan.text);
         sfx.pickup();
       } else say(state, LINES.oilcanEmpty.speaker, LINES.oilcanEmpty.text);
@@ -184,6 +196,7 @@ export function actOnHotspot(state, h) {
       else {
         f.door_unlocked = true;
         state.room = 'lantern';
+        state.visited.lantern = true;
         state.keeper.x = S.x + 130;
         state.keeper.targetX = state.keeper.x;
         score(state, 50, 'lantern room unlocked');
@@ -193,6 +206,7 @@ export function actOnHotspot(state, h) {
       break;
     }
     case 'window': {
+      f.window_looked = true;
       say(state, 'NARA, KEEPER', `The sea is black and the storm is ${Math.max(0, Math.ceil(state.stormLeft / 60))} minutes out. The boats need the light.`);
       sfx.click();
       break;
@@ -232,6 +246,7 @@ export function actOnHotspot(state, h) {
     }
     case 'down': {
       state.room = 'ground';
+      state.visited.ground = true;
       state.keeper.x = S.x + S.w - 200;
       state.keeper.targetX = state.keeper.x;
       say(state, 'NARA, KEEPER', 'Back down. The ground floor smells of oil and old paper.');

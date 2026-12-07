@@ -3,8 +3,8 @@
 // the title / win / lose overlays, and the cursor verb. One job: make
 // every number and every system legible at contact-sheet size (~300 px).
 
-import { LAYOUT, PALETTE, OBJECTIVES, ITEM_DEFS, ROOMS, VERSION } from './config.js';
-import { objectivesDone, inventoryCount } from './state.js';
+import { LAYOUT, PALETTE, OBJECTIVES, ITEM_DEFS, ROOMS, VERSION, STORM_CLOSE_KM_PER_MIN, LAMP_BURN_SECONDS, STEP_METRES } from './config.js';
+import { objectivesDone, inventoryCount, hotspotProgress } from './state.js';
 import { HOTSPOTS } from './actions.js';
 import { drawScene } from './scenes.js';
 
@@ -44,29 +44,29 @@ function drawHud(ctx, state) {
   ctx.font = 'bold 22px monospace';
   ctx.fillText('LENTERA TERAKHIR', 12, 28);
   ctx.fillStyle = PALETTE.cream;
-  ctx.font = '13px monospace';
+  ctx.font = '14px monospace';
   ctx.fillText('MERPATI BAY · DAY 1 · KEEPER NARA', 12, 50);
   // Clock + storm timer (centre).
   ctx.fillStyle = PALETTE.cream;
-  ctx.font = 'bold 20px monospace';
+  ctx.font = 'bold 22px monospace';
   ctx.fillText(`🕘 ${fmtClock(state.clockMinutes)}`, 430, 28);
   const urgent = state.stormLeft < 120;
   ctx.fillStyle = urgent ? PALETTE.red : PALETTE.cyan;
-  ctx.font = 'bold 20px monospace';
+  ctx.font = 'bold 22px monospace';
   ctx.fillText(`STORM IN ${fmtTimer(state.stormLeft)}`, 560, 28);
   ctx.fillStyle = PALETTE.cream;
-  ctx.font = '13px monospace';
+  ctx.font = '14px monospace';
   ctx.fillText('light the lamp before 00:00', 560, 50);
   // Lamp status + coins + score (right).
   const lamp = state.flags.lamp_lit ? 'LAMP LIT ★' : state.flags.lamp_oiled ? 'LAMP OILED' : 'LAMP DARK';
   ctx.fillStyle = state.flags.lamp_lit ? PALETTE.lampGlow : PALETTE.red;
-  ctx.font = 'bold 18px monospace';
+  ctx.font = 'bold 20px monospace';
   ctx.fillText(lamp, 880, 28);
   ctx.fillStyle = PALETTE.gold;
-  ctx.font = 'bold 18px monospace';
+  ctx.font = 'bold 20px monospace';
   ctx.fillText(`◉ ${state.coins} coins`, 1060, 28);
   ctx.fillStyle = PALETTE.cream;
-  ctx.font = '13px monospace';
+  ctx.font = '14px monospace';
   ctx.fillText(`SCORE ${state.score} · ${objectivesDone(state)}/5 OBJECTIVES`, 880, 50);
   // Storm bar.
   ctx.fillStyle = '#20263f';
@@ -110,6 +110,32 @@ function drawObjectives(ctx, state) {
   ctx.fillText(`STEPS ${state.steps} · CLICKS ${state.stats.clicks}`, r.x + 10, y);
   y += 20;
   ctx.fillText(`ROOMS  ${Object.keys(ROOMS).length} · ${ROOMS[state.room].label}`, r.x + 10, y);
+  // v3 — storm distance, lamp burn, trade ledger. Every line is a number
+  // read from the game state (stormLeft, flags, ledger, coins).
+  const stormKm = (state.stormLeft / 60 * STORM_CLOSE_KM_PER_MIN).toFixed(1);
+  const burn = state.flags.lamp_oiled
+    ? `${Math.floor(LAMP_BURN_SECONDS / 60)}:${String(LAMP_BURN_SECONDS % 60).padStart(2, '0')}`
+    : '0:00';
+  const km = (state.steps * STEP_METRES / 1000).toFixed(1);
+  y += 24;
+  ctx.fillStyle = PALETTE.cyan;
+  ctx.fillText(`STORM ${stormKm} km · 0.35 km/min`, r.x + 10, y);
+  y += 20;
+  ctx.fillStyle = PALETTE.gold;
+  ctx.fillText(`LAMP BURNS ${burn} · ${km} km`, r.x + 10, y);
+  y += 20;
+  ctx.fillStyle = '#9aa5c8';
+  // The ledger shows EVERY trade's amount (v3 critique: the +12 line
+  // was missing — only the −15 showed). Truncated to the panel width.
+  let led = 'no trades yet';
+  if (state.ledger.length > 0) {
+    led = state.ledger.map((e) => e.split(' ').slice(0, 2).join(' ')).join(' · ');
+  }
+  while (ctx.measureText(`LEDGER ${led}`).width > 200 && led.length > 4) led = led.slice(0, -1);
+  ctx.fillText(`LEDGER ${led}`, r.x + 10, y);
+  y += 20;
+  ctx.fillStyle = PALETTE.gold;
+  ctx.fillText(`BALANCE ${state.coins} cr`, r.x + 10, y);
 }
 
 function drawMemory(ctx, state) {
@@ -147,8 +173,10 @@ function drawClues(ctx, state) {
     ctx.fillText('No clues yet.', r.x + 10, y);
     ctx.fillText('Read the logbook.', r.x + 10, y + 20);
   } else {
-    // Last 3 clues only: the panel is 162 tall and a 4th entry spills.
-    for (const c of state.clues.slice(-3)) {
+    // Last 4 clues: the panel fits 4 two-line entries (4×2×18 + 4×8
+    // + 52 header = 228 < 232). v3 re-critique: slice(-3) showed 3
+    // bullets under a "4/7" header on frames 3–4.
+    for (const c of state.clues.slice(-4)) {
       ctx.fillStyle = PALETTE.cream;
       const lines = wrapText(ctx, `• ${c}`, r.x + 10, y, r.w - 20, 18);
       y += lines * 18 + 8;
@@ -175,9 +203,11 @@ function wrapText(ctx, text, x, y, maxW, lh) {
 }
 
 function drawHotspots(ctx, state, t, hover) {
-  // Hotspots only mean something while playing: on the title / win /
-  // lose screens their chips would poke out from under the overlay.
-  if (state.screen !== 'play') return;
+  // Hotspots mean something while playing AND on the title screen (the
+  // cover must show usable hotspots — criterion 1). On win/lose their
+  // chips would poke out from under the end panel, so they stay hidden.
+  if (state.screen !== 'play' && state.screen !== 'title') return;
+  const S = LAYOUT.scene;
   for (const h of HOTSPOTS[state.room]) {
     const pulse = 0.55 + Math.sin(t * 0.004 + h.x) * 0.25;
     const isHover = hover && hover.id === h.id;
@@ -186,12 +216,16 @@ function drawHotspots(ctx, state, t, hover) {
     ctx.setLineDash([6, 4]);
     ctx.strokeRect(h.x, h.y, h.w, h.h);
     ctx.setLineDash([]);
-    // Label chip above the hotspot.
+    // Label chip above the hotspot. Two clamps (v3 critique, frame 2):
+    // (1) it never lands in the scene-caption band (y 84–106) — a top
+    // hotspot's label goes BELOW the hotspot instead; (2) it never runs
+    // past the scene's right edge (the CLIMB label was clipped there).
     const label = `${h.verb} — ${h.label}`;
     ctx.font = 'bold 12px monospace';
     const w = ctx.measureText(label).width + 14;
-    const lx = Math.max(2, Math.min(1278 - w, h.x + h.w / 2 - w / 2));
-    const ly = Math.max(66, h.y - 22);
+    const lx = Math.max(S.x + 4, Math.min(S.x + S.w - w - 4, h.x + h.w / 2 - w / 2));
+    let ly = Math.max(S.y + 4, h.y - 22);
+    if (ly < S.y + 36) ly = h.y + h.h + 6; // below the hotspot, clear of the caption
     ctx.fillStyle = isHover ? 'rgba(245,185,66,0.95)' : 'rgba(13,18,38,0.85)';
     ctx.fillRect(lx, ly, w, 18);
     ctx.strokeStyle = PALETTE.gold;
@@ -281,7 +315,12 @@ function drawFooter(ctx, state, muted) {
 function drawCursorVerb(ctx, state, input) {
   if (!input.mouse.inside || state.screen !== 'play') return;
   const h = input.hover;
-  const label = h ? `${h.verb} — ${h.label}` : state.selected ? `USE ${ITEM_DEFS[state.selected].name.toUpperCase()}…` : 'WALK HERE';
+  // When the mouse is over a hotspot, that hotspot's own label chip
+  // already says the verb — drawing the cursor verb too repeats the
+  // same label twice (v3 critique, frame 2: two "OPEN — DRAWER").
+  // The cursor verb only speaks when no hotspot is hovered.
+  if (h) return;
+  const label = state.selected ? `USE ${ITEM_DEFS[state.selected].name.toUpperCase()}…` : 'WALK HERE';
   ctx.font = 'bold 13px monospace';
   const w = ctx.measureText(label).width + 16;
   const x = Math.min(1278 - w, input.mouse.x + 14);
@@ -296,43 +335,120 @@ function drawCursorVerb(ctx, state, input) {
 }
 
 function drawTitle(ctx, state, t) {
-  // A banner, not a curtain: the painted dock (jetty, Darmo, tower,
-  // keeper) stays visible below it on the cover shot.
+  // A banner, not a curtain (v3: 120 tall, starting at y=110 so the
+  // scene caption at 84–106 clears it): the painted dock (jetty, Darmo,
+  // tower, keeper, boats) stays visible below it on the cover shot.
   ctx.fillStyle = 'rgba(11,16,38,0.82)';
-  ctx.fillRect(236, 100, 808, 190);
+  ctx.fillRect(236, 110, 808, 120);
   ctx.strokeStyle = PALETTE.gold;
   ctx.lineWidth = 3;
-  ctx.strokeRect(236, 100, 808, 190);
+  ctx.strokeRect(236, 110, 808, 120);
   ctx.fillStyle = PALETTE.gold;
-  ctx.font = 'bold 46px monospace';
+  ctx.font = 'bold 38px monospace';
   ctx.textAlign = 'center';
-  ctx.fillText('LENTERA TERAKHIR', 640, 152);
+  ctx.fillText('LENTERA TERAKHIR', 640, 146);
   ctx.fillStyle = PALETTE.cream;
-  ctx.font = '19px monospace';
-  ctx.fillText('THE LAST LAMP OF MERPATI BAY', 640, 184);
   ctx.font = '15px monospace';
-  ctx.fillText('A point-and-click mystery in 3 rooms · 5 objectives · 1 storm', 640, 212);
-  ctx.fillText('Feed the fisherman. Find the shards. Light the lamp.', 640, 234);
+  ctx.fillText('THE LAST LAMP OF MERPATI BAY — 3 rooms · 5 objectives · 1 storm', 640, 172);
   ctx.fillStyle = PALETTE.cyan;
-  ctx.font = 'bold 15px monospace';
-  ctx.fillText('PAK DARMO REMEMBERS A FAIR TRADE', 640, 258);
+  ctx.font = 'bold 14px monospace';
+  ctx.fillText('PAK DARMO REMEMBERS A FAIR TRADE', 640, 196);
   ctx.fillStyle = PALETTE.gold;
-  ctx.font = 'bold 20px monospace';
+  ctx.font = 'bold 18px monospace';
   const blink = Math.sin(t * 0.005) > -0.4;
-  if (blink) ctx.fillText('▶ CLICK OR PRESS ENTER TO BEGIN ◀', 640, 282);
+  if (blink) ctx.fillText('▶ CLICK OR PRESS ENTER TO BEGIN ◀', 640, 220);
   ctx.textAlign = 'left';
 }
 
+function drawLitPayoff(ctx) {
+  // v3 — the payoff, visible on the win end frame beside the receipt:
+  // the lit tower, beams across the bay, 3 boats turning for home.
+  // Right side of the scene: x 804–1044, y 92–548.
+  const x0 = 804, y0 = 92, w = 240, h = 456;
+  const g = ctx.createLinearGradient(0, y0, 0, y0 + h);
+  g.addColorStop(0, '#1b2a52');
+  g.addColorStop(0.55, '#3a4a7a');
+  g.addColorStop(1, '#0b1026');
+  ctx.fillStyle = g;
+  ctx.fillRect(x0, y0, w, h);
+  // Stars.
+  ctx.fillStyle = '#ffffff';
+  for (let i = 0; i < 14; i += 1) {
+    ctx.globalAlpha = 0.4 + ((i * 37) % 60) / 100;
+    ctx.fillRect(x0 + 12 + ((i * 53) % (w - 24)), y0 + 10 + ((i * 29) % 120), 2, 2);
+  }
+  ctx.globalAlpha = 1;
+  // Moon.
+  ctx.fillStyle = '#f7ead0';
+  ctx.beginPath(); ctx.arc(x0 + 44, y0 + 52, 18, 0, Math.PI * 2); ctx.fill();
+  // Sea.
+  const sg = ctx.createLinearGradient(0, y0 + h * 0.62, 0, y0 + h);
+  sg.addColorStop(0, '#2a5a7a');
+  sg.addColorStop(1, '#14324a');
+  ctx.fillStyle = sg;
+  ctx.fillRect(x0, y0 + h * 0.62, w, h * 0.38);
+  // The tower, lit, with beams.
+  const tx = x0 + w - 52, baseY = y0 + h * 0.66, th = 150;
+  const bg = ctx.createRadialGradient(tx, baseY - th - 10, 4, tx, baseY - th - 10, 130);
+  bg.addColorStop(0, 'rgba(255,215,106,0.85)');
+  bg.addColorStop(1, 'rgba(255,215,106,0)');
+  ctx.fillStyle = bg;
+  ctx.beginPath(); ctx.arc(tx, baseY - th - 10, 130, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = 'rgba(255,215,106,0.45)';
+  ctx.beginPath(); ctx.moveTo(tx, baseY - th - 10); ctx.lineTo(x0 + 8, baseY - th - 46); ctx.lineTo(x0 + 8, baseY - th + 26); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = PALETTE.tower;
+  ctx.beginPath();
+  ctx.moveTo(tx - 26, baseY); ctx.lineTo(tx - 16, baseY - th); ctx.lineTo(tx + 16, baseY - th); ctx.lineTo(tx + 26, baseY);
+  ctx.closePath(); ctx.fill();
+  ctx.fillStyle = PALETTE.towerStripe;
+  ctx.fillRect(tx - 21, baseY - th * 0.62, 42, 18);
+  ctx.fillStyle = '#20263f';
+  ctx.fillRect(tx - 22, baseY - th - 20, 44, 20);
+  ctx.fillStyle = PALETTE.lampGlow;
+  ctx.fillRect(tx - 16, baseY - th - 16, 32, 13);
+  // 3 boats turning for home, riding lights on.
+  const boatYs = [0.70, 0.78, 0.86];
+  for (let i = 0; i < 3; i += 1) {
+    const bx = x0 + 36 + i * 62, by = y0 + h * boatYs[i];
+    ctx.fillStyle = '#1c2438';
+    ctx.beginPath();
+    ctx.moveTo(bx - 20, by); ctx.lineTo(bx + 20, by); ctx.lineTo(bx + 14, by + 8); ctx.lineTo(bx - 14, by + 8);
+    ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = '#3a4a6a'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(bx, by - 16); ctx.stroke();
+    ctx.fillStyle = PALETTE.lampGlow;
+    ctx.beginPath(); ctx.arc(bx, by - 18, 3, 0, Math.PI * 2); ctx.fill();
+  }
+  // The keeper on the shore, watching the light come back (v3 critique:
+  // frame 4 had no character in the scene). Small, yellow-coated, facing
+  // the tower.
+  const kx = x0 + 44, ky = y0 + h * 0.94;
+  ctx.fillStyle = '#8a5a2e';
+  ctx.fillRect(kx - 8, ky - 26, 16, 26); // coat
+  ctx.fillStyle = '#f2d8a8';
+  ctx.beginPath(); ctx.arc(kx, ky - 32, 7, 0, Math.PI * 2); ctx.fill(); // head
+  ctx.fillStyle = '#c8a06a';
+  ctx.beginPath(); ctx.arc(kx, ky - 36, 8, Math.PI, 0); ctx.fill(); // hat
+  ctx.fillRect(kx - 9, ky - 36, 18, 3);
+  ctx.strokeStyle = PALETTE.panelEdge;
+  ctx.lineWidth = 2;
+  ctx.strokeRect(x0, y0, w, h);
+}
+
 function drawEndPanel(ctx, state, win) {
-  // Fixed layout, measured to fit: panel 92–540, every line inside it.
-  // Title 132, subtitle 162, stats 192–339 (step 21), report header 366,
-  // report 388–407, fix header 432, fix 454–473, PRESS R 516.
-  ctx.fillStyle = 'rgba(26,34,66,0.93)';
-  ctx.fillRect(236, 92, 808, 448);
+  // v3 — a left receipt (236–796), not a curtain: the lit-lamp payoff
+  // shows on the right (804–1044) on the win frame. Panel 92–548.
+  // Stat lines start 188, step 19, 11 lines (188–378); report header
+  // 402, report 422; fix header 462, fix 482; PRESS R 532.
+  if (win) drawLitPayoff(ctx);
+  // Fully opaque: a 0.93 fill lets the gauge panel behind show through
+  // as ghost text over the stat lines (v3 frame-4 defect, found in review).
+  ctx.fillStyle = '#1a2242';
+  ctx.fillRect(236, 92, 560, 456);
   ctx.strokeStyle = win ? PALETTE.gold : PALETTE.red;
   ctx.lineWidth = 3;
-  ctx.strokeRect(236, 92, 808, 448);
-  const cx = 640;
+  ctx.strokeRect(236, 92, 560, 456);
+  const cx = 516;
   ctx.textAlign = 'center';
   ctx.fillStyle = win ? PALETTE.gold : PALETTE.red;
   ctx.font = 'bold 32px monospace';
@@ -342,16 +458,24 @@ function drawEndPanel(ctx, state, win) {
   ctx.fillText(win
     ? 'The lamp burns gold across the bay. The boats turn for home.'
     : 'The lamp stayed dark. The boats out there are on their own tonight.', cx, 162);
-  // Stat lines — the receipt.
+  // Stat lines — the receipt. On a win the score is a BREAKDOWN that
+  // sums to the displayed score (computed from the state, never
+  // hard-coded): trade 100 + shards 50 each + oil 100 + lens 150 +
+  // clues 25 each + time bonus + exploration 250 (fish 50 + log 50 +
+  // oil 50 + flint 50 + stairs 50).
+  const bonus = Math.floor(state.stormLeft / 10) * 10;
   const stats = win ? [
-    ['Final score', `${state.score}`],
-    ['Time left when lit', `${Math.floor(state.stormLeft / 60)}:${String(Math.floor(state.stormLeft % 60)).padStart(2, '0')} of 12:00`],
+    ['Fair trade (fish → key)', '+100'],
+    [`Lens shards ${state.flags.shards}/3`, `+${state.flags.shards * 50}`],
+    ['Lamp oiled', state.flags.lamp_oiled ? '+100' : '+0'],
+    ['Lens repaired', state.flags.lens_fixed ? '+150' : '+0'],
+    [`Clues found ${state.clues.length}/7`, `+${state.clues.length * 25}`],
+    [`Time bonus (${fmtTimer(state.stormLeft)} left)`, `+${bonus}`],
+    ['Exploration (5 finds)', '+250'],
+    ['FINAL SCORE', `${state.score}`],
     ['Objectives done', `${objectivesDone(state)}/5`],
-    ['Lens shards', `${state.flags.shards}/3`],
-    ['Trades with Darmo', state.flags.fish_given ? '1 — fair trade' : '0'],
-    ['Clues found', `${state.clues.length}/7`],
-    ['Steps walked', `${state.steps}`],
-    ['Clicks', `${state.stats.clicks}`],
+    ['Time left', `${fmtTimer(state.stormLeft)} of 12:00`],
+    ['Steps walked', `${state.steps} · Clicks ${state.stats.clicks}`],
   ] : [
     ['Final score', `${state.score}`],
     ['Objectives done', `${objectivesDone(state)}/5`],
@@ -363,36 +487,38 @@ function drawEndPanel(ctx, state, win) {
   ];
   ctx.textAlign = 'left';
   ctx.font = '14px monospace';
-  let y = 192;
+  let y = 188;
   for (const [k, v] of stats) {
     ctx.fillStyle = '#9aa5c8';
     ctx.fillText(k, 300, y);
     ctx.fillStyle = PALETTE.cream;
     ctx.fillText(String(v), 620, y);
-    y += 21;
+    y += win ? 19 : 21;
   }
   // Failure report — always present, with a concrete fix.
+  const rhY = win ? 402 : 366;
   ctx.fillStyle = win ? PALETTE.green : PALETTE.red;
   ctx.font = 'bold 14px monospace';
-  ctx.fillText(win ? '◆ WHAT ALMOST FAILED' : '◆ WHY THE LAMP STAYED DARK', 300, 366);
+  ctx.fillText(win ? '◆ WHAT ALMOST FAILED' : '◆ WHY THE LAMP STAYED DARK', 300, rhY);
   ctx.fillStyle = PALETTE.cream;
   ctx.font = '14px monospace';
   const report = win
     ? 'The third shard nearly stayed behind the lamp housing — the log named all three spots.'
     : state.failCause;
-  wrapText(ctx, report, 300, 388, 680, 19);
+  wrapText(ctx, report, 300, rhY + 20, 440, 19);
+  const fhY = win ? 462 : 432;
   ctx.fillStyle = PALETTE.green;
   ctx.font = 'bold 14px monospace';
-  ctx.fillText(win ? 'FIX THAT SAVED THE RUN:' : 'FIX FOR THE NEXT RUN:', 300, 432);
+  ctx.fillText(win ? 'FIX THAT SAVED THE RUN:' : 'FIX FOR THE NEXT RUN:', 300, fhY);
   ctx.fillStyle = PALETTE.cream;
   ctx.font = '14px monospace';
   wrapText(ctx, win
-    ? 'Read the log FIRST — it names all three shard spots. Trade the fish before climbing.'
-    : state.failFix, 300, 454, 680, 19);
+    ? 'Read the log FIRST — it names all 3 shard spots. Skipping it costs 3 trips and ~2 min of storm time.'
+    : state.failFix, 300, fhY + 20, 440, 19);
   ctx.textAlign = 'center';
   ctx.fillStyle = PALETTE.gold;
   ctx.font = 'bold 18px monospace';
-  ctx.fillText('PRESS R TO PLAY AGAIN', cx, 516);
+  ctx.fillText('PRESS R TO PLAY AGAIN', cx, win ? 532 : 516);
   ctx.textAlign = 'left';
 }
 

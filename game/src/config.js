@@ -3,14 +3,14 @@
 // One job: the numbers and data every other module reads.
 
 export const VIEW = { width: 1280, height: 800 };
-export const VERSION = 'v2';
+export const VERSION = 'v3';
 
 // Layout regions (all in canvas pixels).
 export const LAYOUT = {
   hud: { x: 0, y: 0, w: 1280, h: 64 },
-  objectives: { x: 8, y: 76, w: 220, h: 344 },
+  objectives: { x: 8, y: 76, w: 220, h: 404 },
   memory: { x: 1052, y: 76, w: 220, h: 174 },
-  clues: { x: 1052, y: 258, w: 220, h: 162 },
+  clues: { x: 1052, y: 258, w: 220, h: 232 },
   scene: { x: 236, y: 76, w: 808, h: 484 },
   dialogue: { x: 8, y: 568, w: 1264, h: 92 },
   inventory: { x: 8, y: 668, w: 1264, h: 88 },
@@ -41,6 +41,18 @@ export const PALETTE = {
 
 export const STORM_SECONDS = 720; // 12:00 of game time to light the lamp
 export const CLOCK_START_MINUTES = 21 * 60 + 47; // 21:47
+
+// The coin economy (v3): coins move. Darmo pays 12 cr for the fish,
+// the oil can costs 15 cr. The ledger (state.ledger) records both.
+export const OIL_PRICE_CR = 15;
+export const FISH_PAY_CR = 12;
+// Storm distance: the storm closes at 0.35 km/min from 4.2 km out.
+export const STORM_CLOSE_KM_PER_MIN = 0.35;
+export const STORM_START_KM = STORM_SECONDS / 60 * STORM_CLOSE_KM_PER_MIN; // 4.2 km
+// Lamp burn time: 3 measures of oil burn 45:00.
+export const LAMP_BURN_SECONDS = 45 * 60;
+// Distance walked: 5 m per step.
+export const STEP_METRES = 5;
 
 // Beat list as data (level-design skill, pattern 2): teach -> explore ->
 // puzzle -> climax, with a rest before the climax. pacing_problems() in

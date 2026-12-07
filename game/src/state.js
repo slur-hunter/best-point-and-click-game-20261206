@@ -9,7 +9,7 @@ export function newState() {
     room: 'dock',
     seed: 1,
     // The keeper (player character) walks along the scene floor.
-    keeper: { x: 420, targetX: 420, walking: false, face: 1, bob: 0 },
+    keeper: { x: 420, targetX: 420, walking: false, face: 1, bob: 0, stepAcc: 0 },
     steps: 0,
     // Inventory: item id -> count. The strip always shows 2+ objects.
     inventory: { note: 1, compass: 1 },
@@ -39,6 +39,12 @@ export function newState() {
     clockMinutes: CLOCK_START_MINUTES,
     score: 0,
     coins: 47,
+    // Trade ledger (v3): every coin movement, newest first (max 4).
+    // Darmo pays 12 cr for the fish; the oil can costs 15 cr.
+    ledger: [],
+    // Rooms the keeper has entered (v3): the scene caption's hotspot
+    // progress counts a travel hotspot done once its room was visited.
+    visited: { dock: true },
     log: [], // event log, newest first (max 8)
     startedAt: 0,
     elapsed: 0,
@@ -55,6 +61,32 @@ export function objectivesDone(state) {
 export function addLog(state, text) {
   state.log.unshift(text);
   if (state.log.length > 8) state.log.pop();
+}
+
+// Trade ledger (v3): record a coin movement with its signed amount.
+export function addLedger(state, text) {
+  state.ledger.unshift(text);
+  if (state.ledger.length > 4) state.ledger.pop();
+}
+
+// Hotspot progress for the scene caption (v3): how many of this room's
+// hotspots are done, from flags the game actually sets — never decorative.
+// dock: crate (fish_taken), boat (shard_boat), darmo (fish_given),
+//       door (ground visited). ground: logbook (log_read), oilcan
+//       (oil_taken), drawer (flint_taken), window (window_looked),
+//       stairs (door_unlocked). lantern: lamp (lamp_oiled), lens
+//       (lens_fixed), shard (shard_lantern), down (ground visited after
+//       lantern). Returns { total, done }.
+export function hotspotProgress(state) {
+  const f = state.flags;
+  const v = state.visited ?? {};
+  if (state.room === 'dock') {
+    return { total: 4, done: (f.fish_taken ? 1 : 0) + (f.shard_boat ? 1 : 0) + (f.fish_given ? 1 : 0) + (v.ground ? 1 : 0) };
+  }
+  if (state.room === 'ground') {
+    return { total: 5, done: (f.log_read ? 1 : 0) + (f.oil_taken ? 1 : 0) + (f.flint_taken ? 1 : 0) + (f.window_looked ? 1 : 0) + (f.door_unlocked ? 1 : 0) };
+  }
+  return { total: 4, done: (f.lamp_oiled ? 1 : 0) + (f.lens_fixed ? 1 : 0) + (f.shard_lantern ? 1 : 0) + (f.lamp_lit ? 1 : 0) };
 }
 
 export function addClue(state, text) {

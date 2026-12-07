@@ -92,16 +92,25 @@ export function createInput(canvas, state, hooks) {
     const speed = 260; // px per second
     const step = speed * dt;
     if (Math.abs(dx) <= step) {
+      // Arrival: count the remaining distance, then act.
+      k.stepAcc += Math.abs(dx);
+      state.steps = Math.floor(k.stepAcc / 12);
       k.x = k.targetX;
       k.walking = false;
-      state.steps += Math.round(Math.abs(dx) / 12);
       if (input.pending) {
         const h = input.pending;
         input.pending = null;
         actOnHotspot(state, h);
       }
     } else {
-      k.x += Math.sign(dx) * step;
+      // Moving: accumulate the walked distance (12 px = 1 step). The
+      // accumulator is a float — rounding per frame would lose it all
+      // (4 px/frame rounds to 0 steps, the v2 bug that left STEPS 0
+      // after a full live play-through).
+      const moved = Math.sign(dx) * step;
+      k.x += moved;
+      k.stepAcc += Math.abs(moved);
+      state.steps = Math.floor(k.stepAcc / 12);
       k.bob += dt * 12;
     }
   };
