@@ -340,11 +340,12 @@ caption skipped on win/lose; S5 cost added.
 (Full text in README.md § "v3 — what changed".)
 
 ## 10. Commit
-Local commit `a86f69d0e57c7098187937349297fc22a6dcbf43` (7 Dec 2026
+v3 code commit `3ce98ce0ac1c478ff2c5eecfb55de0f4c29afb37` (7 Dec 2026
 ~15:32 WIB, author slur-hunter <slurhunter@gmail.com> — the same
-identity as the v2 commits). **NOT pushed. NOT submitted.** The commit
-contains the v3 code, the 4 final screenshots, README.md, capture.mjs,
-diagnosis.md, v3-critique.md, and this gate report. Untracked scratch
-(not committed, not part of the submission): `.gate/` (mock-judge
-script, contact sheets, pairwise images — still retrying) and
-`.critique-down/` (300px downscales).
+identity as the v2 commits). **NOT pushed. NOT submitted.** It contains
+the v3 code, the 4 final screenshots, README.md, capture.mjs,
+diagnosis.md, v3-critique.md, and this gate report (this section was
+added in a follow-up commit so the SHA it names is the v3 code commit).
+Untracked scratch (not committed, not part of the submission): `.gate/`
+(mock-judge script, contact sheets, pairwise images — still retrying)
+and `.critique-down/` (300px downscales).
